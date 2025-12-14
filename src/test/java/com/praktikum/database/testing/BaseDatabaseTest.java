@@ -1,4 +1,4 @@
-package com.praktikum.database.testing.utils;
+package com.praktikum.database.testing;
 
 // Import classes untuk testing dan database
 import com.praktikum.database.testing.config.DatabaseConfig;
@@ -32,7 +32,7 @@ public class BaseDatabaseTest {
     @BeforeAll
     static void setUpAll() {
         logger.info("==========================================");
-        logger.info("Getting up Database Test Environment");
+        logger.info("Setting up Database Test Environment");
         logger.info("==========================================");
 
         // Test koneksi database
@@ -41,7 +41,7 @@ public class BaseDatabaseTest {
             throw new RuntimeException("Tidak bisa terkoneksi ke database. Tests tidak bisa dijalankan.");
         }
 
-        // Print data info untuk debugging
+        // Print database info untuk debugging
         DatabaseConfig.printDatabaseInfo();
     }
 
@@ -59,7 +59,7 @@ public class BaseDatabaseTest {
         // Semua changes akan di-rollback setelah test
         connection.setAutoCommit(false);
 
-        logger.info("Test connection established - Auto-commit: false");
+        logger.info("✓ Test connection established - Auto-commit: false");
     }
 
     /**
@@ -71,14 +71,18 @@ public class BaseDatabaseTest {
         if (connection != null) {
             try {
                 // Rollback semua changes yang dibuat selama test
-                connection.rollback();
-                logger.info("All test changes rolled back");
+                if (!connection.isClosed()) {
+                    connection.rollback();
+                    logger.info("✓ All test changes rolled back");
+                }
             } catch (SQLException e) {
-                logger.warning("Warning: Gagal rollback: " + e.getMessage());
+                logger.warning("⚠ Warning: Gagal rollback: " + e.getMessage());
             } finally {
                 // Tutup koneksi
-                connection.close();
-                logger.info("Test connection closed");
+                if (!connection.isClosed()) {
+                    connection.close();
+                    logger.info("✓ Test connection closed");
+                }
             }
         }
     }
@@ -92,9 +96,9 @@ public class BaseDatabaseTest {
         try (Statement stmt = connection.createStatement()) {
             // Hati-hati: ini akan menghapus semua data di table
             int deletedRows = stmt.executeUpdate("DELETE FROM " + tableName);
-            logger.info("Cleaned up table " + tableName + " - Deleted " + deletedRows + " rows");
+            logger.info("✓ Cleaned up table " + tableName + " - Deleted " + deletedRows + " rows");
         } catch (SQLException e) {
-            logger.warning("Gagal clean up table " + tableName + " : " + e.getMessage());
+            logger.warning("✗ Gagal clean up table " + tableName + ": " + e.getMessage());
             throw e;
         }
     }
@@ -105,12 +109,16 @@ public class BaseDatabaseTest {
      * @return Jumlah records di table
      */
     protected int countRecords(String tableName) throws SQLException {
+        String sql = "SELECT COUNT(*) FROM " + tableName;
         try (Statement stmt = connection.createStatement();
-             ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM " + tableName)) {
+             ResultSet rs = stmt.executeQuery(sql)) {
 
             int count = rs.next() ? rs.getInt(1) : 0;
             logger.fine("Record count in " + tableName + ": " + count);
             return count;
+        } catch (SQLException e) {
+            logger.warning("✗ Gagal count records dari " + tableName + ": " + e.getMessage());
+            throw e;
         }
     }
 
@@ -121,21 +129,64 @@ public class BaseDatabaseTest {
     protected void executeSQL(String sql) throws SQLException {
         try (Statement stmt = connection.createStatement()) {
             stmt.execute(sql);
-            logger.fine("Executed SQL: " + sql);
+            logger.fine("✓ Executed SQL: " + sql);
+        } catch (SQLException e) {
+            logger.warning("✗ Gagal execute SQL: " + sql + " - " + e.getMessage());
+            throw e;
         }
     }
 
     /**
-     * Helper method untuk pause execution (useful untuk testing time/stamp)
+     * Helper method untuk verify table exists
+     * @param tableName Nama table yang dicek
+     * @return true jika table exists, false jika tidak
+     */
+    protected boolean tableExists(String tableName) throws SQLException {
+        String sql = "SELECT EXISTS (SELECT FROM information_schema.tables WHERE table_name = '" + tableName + "')";
+        try (Statement stmt = connection.createStatement();
+             ResultSet rs = stmt.executeQuery(sql)) {
+            return rs.next() && rs.getBoolean(1);
+        } catch (SQLException e) {
+            logger.warning("✗ Gagal check table existence: " + tableName);
+            throw e;
+        }
+    }
+
+    /**
+     * Helper method untuk pause execution (useful untuk testing timestamp)
      * @param milliseconds Jumlah milliseconds untuk pause
      */
     protected void pause(long milliseconds) {
         try {
             Thread.sleep(milliseconds);
-            logger.fine("Paused for " + milliseconds + "ms");
+            logger.fine("⏱ Paused for " + milliseconds + "ms");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            logger.warning("Sleep interrupted: " + e.getMessage());
+            logger.warning("⚠ Sleep interrupted: " + e.getMessage());
         }
+    }
+
+    /**
+     * Helper method untuk log info test
+     * @param message Pesan yang akan di-log
+     */
+    protected void logTestInfo(String message) {
+        logger.info("📝 " + message);
+    }
+
+    /**
+     * Helper method untuk log success test
+     * @param message Pesan success
+     */
+    protected void logTestSuccess(String message) {
+        logger.info("✓ " + message);
+    }
+
+    /**
+     * Helper method untuk log failure test
+     * @param message Pesan failure
+     */
+    protected void logTestFailure(String message) {
+        logger.warning("✗ " + message);
     }
 }
